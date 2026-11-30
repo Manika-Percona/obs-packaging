@@ -257,6 +257,7 @@ offline OBS builds with two `mode="manual"` services, run locally by `sync` in t
 <service name="npm_lockfile" mode="manual">
   <param name="archive">*percona-pgadmin4*.obscpio</param>   <!-- the upstream obs_scm output -->
   <param name="subdir">web</param>                            <!-- where package.json lives -->
+  <param name="yarn-lock">yarn.lock</param>                   <!-- upstream Yarn Berry lockfile, relative to subdir -->
 </service>
 <service name="node_modules" mode="manual">
   <param name="cpio">node_modules.obscpio</param>
@@ -271,11 +272,23 @@ tarball into `node_modules.obscpio`, writing `SourceNNNNN:` lines to `node_modul
 (`%include %{_sourcedir}/node_modules.spec.inc` in the spec; `BuildRequires: local-npm-registry`
 serves the tarballs to `npm` at build time). All three files are uploaded to OBS and cached
 under `.cache/services/<upstream commit>/` — the lockfile is a function of the upstream commit
-plus registry state, so `--no-cache` is the way to deliberately refresh the vendored set.
+plus registry state (with `yarn-lock`, only transitive dependencies depend on registry state), so `--no-cache` is the way to deliberately refresh the vendored set.
 Each new upstream commit of an npm-vendored package adds a cache entry of roughly the
 `.obscpio`'s size (~220 MB for pgAdmin); this is bounded locally by `prune_cache`, which
 removes entries unused for 7 days, and in CI additionally by the `actions/cache` size limits.
 `npm_lockfile` also accepts an optional `npm-flags` param (default `--legacy-peer-deps --ignore-scripts`; a given value replaces the default set) for upstreams that need different npm resolution flags.
+
+Upstreams that ship a Yarn Berry `yarn.lock` should set the optional `yarn-lock` param (path relative
+to `subdir`). Without it every regeneration floats direct dependencies to the newest versions matching
+the `package.json` ranges, versions upstream never tested (PG-2985: pgAdmin's UI rendered a blank page
+after login). With it, every direct dependency (`dependencies`, `devDependencies`,
+`optionalDependencies`) that Yarn resolved from the npm registry is rewritten to the exact version
+`yarn.lock` records before npm resolves. Transitive dependencies are not pinned (npm still resolves
+them), nor are direct dependencies that are git URLs, `file:` paths, `npm:` aliases or resolved by Yarn
+through `patch:`. The service fails if a plain-range direct dependency has no `yarn.lock` entry (stale
+upstream lockfile), if `yarn.lock` is missing, or if it is not a Yarn Berry lockfile (Yarn v1). After
+npm runs, the lockfile's root entry (`packages[""]`) gets upstream's original ranges back, so the
+lockfile matches the unmodified `package.json` in the source archive.
 
 `root/ppg/staging/common/tools/percona-pgadmin4/obs/_service` is the reference user of this chain:
 `obs_scm` (tag `REL-9_17`, `versionrewrite-pattern REL-(\d+)_(\d+)` → `9.17`) →
