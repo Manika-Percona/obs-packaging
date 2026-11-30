@@ -2016,7 +2016,7 @@ def test_changelog_container_entries_list_version_items_only(tmp_path):
     )
     header = "- img [container image]: update image 17.11-5 → 17.12-1"
     assert section.count(header) == 1
-    assert "  - [ubi9] added: curl 8.23.0-3.1.el9" in section
+    assert "  - [ubi9] added: curl 8.23.0" in section
     assert "  - [ubi9] updated: percona-credcheck17 5.0 → 6.0" in section
     assert "  - [ubi9] removed: llvm" in section
     # A repackaged or rebuilt package of an image is not listed.
@@ -2361,6 +2361,7 @@ def test_changelog_groups_image_flavors_in_one_entry(tmp_path):
             "img (ubi9)": pkgs("el9"),
             "new (ubi9)": {"a": "1.0-1.1.el9"},
             "new (ubi8)": {"a": "1.0-1.1.el8"},
+            "new (ubi10)": {"a": "1.1-1.1.el10"},
         },
         release_container_pkgs={
             "img (ubi10)": old("el10", dns=False),
@@ -2379,8 +2380,8 @@ def test_changelog_groups_image_flavors_in_one_entry(tmp_path):
     assert section.count("update image") == 1
     assert (
         "- new [container image]: add image 17.12-2\n"
-        "  - [ubi8] a 1.0-1.1.el8\n"
-        "  - [ubi9] a 1.0-1.1.el9\n"
+        "  - [ubi8, ubi9] a 1.0\n"
+        "  - [ubi10] a 1.1\n"
     ) in section
     assert "- gone (ubi8, ubi9) [container image]: remove image 17.12-1" in section
     assert section.count("remove image") == 1

@@ -2437,9 +2437,13 @@ def _build_changelog_section(
                 if src_pkgs is None:
                     removed_flavors.append(flavor)
                 elif rel_pkgs is None:
-                    # Image added: list all installed packages.
+                    # Image added: list all installed packages by upstream
+                    # version, so a package shared by several flavors merges
+                    # into one line (the release carries per-flavor dist tags
+                    # and build counters that never match).
                     added_items[flavor] = [
-                        (p, f"{p} {v}") for p, v in sorted(src_pkgs.items())
+                        (p, f"{p} {split_versrel(v)[0]}")
+                        for p, v in sorted(src_pkgs.items())
                     ]
                 else:
                     # Image changed: diff installed package lists.  Repackaged
@@ -2448,7 +2452,9 @@ def _build_changelog_section(
                     items: list[tuple[str, str]] = []
                     for p in sorted(src_pkgs):
                         if p not in rel_pkgs:
-                            items.append((p, f"added: {p} {src_pkgs[p]}"))
+                            items.append(
+                                (p, f"added: {p} {split_versrel(src_pkgs[p])[0]}")
+                            )
                         elif classify_change(rel_pkgs[p], src_pkgs[p]) == "version":
                             old_v = split_versrel(rel_pkgs[p])[0]
                             new_v = split_versrel(src_pkgs[p])[0]
