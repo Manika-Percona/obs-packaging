@@ -206,7 +206,7 @@ def restore_root_specs(lockfile: Path, original: dict[str, dict[str, str]]) -> N
         for name, spec in specs.items():
             if name in root.get(section, {}):
                 root[section][name] = spec
-    lockfile.write_text(json.dumps(data, indent=2) + "\n", "utf-8")
+    lockfile.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", "utf-8")
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -259,11 +259,27 @@ def main(argv: list[str]) -> int:
             yarn_path = pkg_dir / args.yarn_lock
             if not yarn_path.is_file():
                 die(f"no {args.yarn_lock} in {top.name}/{args.subdir}")
-            resolutions = parse_yarn_lock(yarn_path.read_text("utf-8"))
-            package_json = json.loads((pkg_dir / "package.json").read_text("utf-8"))
+            try:
+                yarn_text = yarn_path.read_text("utf-8")
+            except (ValueError, OSError) as exc:
+                die(f"cannot read {args.yarn_lock}: {exc}")
+            resolutions = parse_yarn_lock(yarn_text)
+            try:
+                package_json = json.loads((pkg_dir / "package.json").read_text("utf-8"))
+            except (ValueError, OSError) as exc:
+                die(f"package.json is not valid JSON: {exc}")
+            if not isinstance(package_json, dict) or any(
+                section in package_json and not isinstance(package_json[section], dict)
+                for section in DEP_SECTIONS
+            ):
+                die(
+                    "package.json: expected an object at top level and in every "
+                    "dependency section"
+                )
             original = pin_direct_deps(package_json, resolutions)
             (pkg_dir / "package.json").write_text(
-                json.dumps(package_json, indent=2) + "\n", "utf-8"
+                json.dumps(package_json, indent=2, ensure_ascii=False) + "\n",
+                "utf-8",
             )
         run_npm(pkg_dir, args.npm_flags.split(), npm_cache)
         lockfile = pkg_dir / LOCKFILE

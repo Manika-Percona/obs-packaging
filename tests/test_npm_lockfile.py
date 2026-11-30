@@ -393,6 +393,7 @@ PACKAGE_JSON = {
         "react-data-grid": "https://github.com/pgadmin-org/react-data-grid.git#8ddaa7b",
     },
     "devDependencies": {"jest": "^30.4.2"},
+    "optionalDependencies": {"left-pad": "^1.0.0"},
 }
 
 GIT_URL = "https://github.com/pgadmin-org/react-data-grid.git#8ddaa7b"
@@ -439,6 +440,7 @@ def test_pin_direct_deps_pins_registry_entries():
     assert deps["react-checkbox-tree"] == "2.0.2"
     assert deps["@fortawesome/fontawesome-free"] == "7.2.0"
     assert pkg["devDependencies"]["jest"] == "30.4.2"
+    assert pkg["optionalDependencies"]["left-pad"] == "1.3.0"
     assert original == {
         "dependencies": {
             "@mui/material": "^7.3.10",
@@ -447,6 +449,7 @@ def test_pin_direct_deps_pins_registry_entries():
             "@fortawesome/fontawesome-free": "latest",
         },
         "devDependencies": {"jest": "^30.4.2"},
+        "optionalDependencies": {"left-pad": "^1.0.0"},
     }
 
 
@@ -512,6 +515,7 @@ def test_yarn_lock_param_restores_root_specs(tmp_path, fake_npm, monkeypatch):
     assert root["dependencies"]["react-checkbox-tree"] == "^2.0.2"
     assert root["dependencies"]["@fortawesome/fontawesome-free"] == "latest"
     assert root["devDependencies"]["jest"] == "^30.4.2"
+    assert root["dependencies"]["react-data-grid"] == GIT_URL
     assert lock["packages"]["node_modules/react-checkbox-tree"]["version"] == "2.0.2"
 
 
@@ -528,3 +532,32 @@ def test_without_yarn_lock_param_package_json_untouched(tmp_path, fake_npm):
     assert _run(work, outdir) == 0
     seen = Path(str(fake_npm) + ".package.json").read_text()
     assert seen == json.dumps(PACKAGE_JSON)
+
+
+def _yarn_work_with_package_json(tmp_path, package_json):
+    src = tmp_path / "src"
+    _source_tree(src, package_json=package_json, yarn_lock=YARN_LOCK)
+    work = tmp_path / "work"
+    work.mkdir()
+    _tar_gz(src, "pgadmin4-9.9", work / "percona-pgadmin4-9.9.tar.gz")
+    outdir = tmp_path / "out"
+    outdir.mkdir()
+    return work, outdir
+
+
+def test_yarn_lock_param_malformed_package_json_fails(tmp_path, fake_npm, capsys):
+    work, outdir = _yarn_work_with_package_json(tmp_path, "{not json")
+    with pytest.raises(SystemExit) as exc:
+        _run(work, outdir, "--yarn-lock", "yarn.lock")
+    assert exc.value.code == 1
+    assert "package.json is not valid JSON" in capsys.readouterr().err
+
+
+def test_yarn_lock_param_non_object_dependencies_fails(tmp_path, fake_npm, capsys):
+    work, outdir = _yarn_work_with_package_json(
+        tmp_path, '{"name": "web", "dependencies": []}'
+    )
+    with pytest.raises(SystemExit) as exc:
+        _run(work, outdir, "--yarn-lock", "yarn.lock")
+    assert exc.value.code == 1
+    assert "expected an object" in capsys.readouterr().err
