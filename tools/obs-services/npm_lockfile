@@ -13,11 +13,17 @@ Declared ``mode="manual"`` ahead of ``node_modules`` in ``_service``::
     <service name="npm_lockfile" mode="manual">
       <param name="archive">*percona-pgadmin4*.obscpio</param>
       <param name="subdir">web</param>
+      <param name="yarn-lock">yarn.lock</param>   <!-- optional -->
     </service>
 
 percona-obs runs manual services in XML order into one shared work directory,
 so ``node_modules`` (which globs ``*package-lock.json`` in its cwd) picks the
 file up in the next step.  Nothing here is pgAdmin-specific.
+
+With ``yarn-lock`` (path relative to ``subdir``) the direct dependencies that
+resolve from the npm registry are pinned to the versions recorded in upstream's
+Yarn Berry lockfile before npm resolves; the original ranges are restored in
+the lockfile's root entry afterwards.  Transitive dependencies still float.
 
 Only the Python standard library is used; ``npm`` and ``cpio`` are external.
 """
@@ -26,6 +32,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -37,6 +44,8 @@ DEFAULT_NPM_FLAGS = "--legacy-peer-deps --ignore-scripts"
 CPIO_SUFFIX = ".obscpio"
 LOCKFILE = "package-lock.json"
 MIN_LOCKFILE_VERSION = 2
+DEP_SECTIONS = ("dependencies", "devDependencies", "optionalDependencies")
+YARN_RESOLUTION_RE = re.compile(r'^  resolution: "?(.+?)"?$')
 
 
 def die(message: str) -> None:
@@ -141,6 +150,65 @@ def validate_lockfile(lockfile: Path) -> None:
         )
 
 
+def parse_yarn_lock(text: str) -> dict[str, str]:
+    """Map each Berry descriptor ('name@npm:^1.2.0') to its resolution
+    ('name@npm:1.2.3').  die() when the text has no '__metadata:' block."""
+    resolutions: dict[str, str] = {}
+    descriptors: list[str] = []
+    has_metadata = False
+    for line in text.splitlines():
+        if line and not line[0].isspace() and line.endswith(":"):
+            key = line[:-1]
+            if key.startswith('"') and key.endswith('"') and len(key) >= 2:
+                key = key[1:-1]
+            if key == "__metadata":
+                has_metadata = True
+                descriptors = []
+            else:
+                descriptors = key.split(", ")
+            continue
+        match = YARN_RESOLUTION_RE.match(line)
+        if match and descriptors:
+            for descriptor in descriptors:
+                resolutions[descriptor] = match.group(1)
+            descriptors = []
+    if not has_metadata:
+        die("yarn-lock file is not a Yarn Berry lockfile (no __metadata block)")
+    return resolutions
+
+
+def pin_direct_deps(
+    package_json: dict, resolutions: dict[str, str]
+) -> dict[str, dict[str, str]]:
+    """Rewrite pinnable direct deps in place to exact versions; return the
+    original specs of the rewritten entries as {section: {name: spec}}."""
+    original: dict[str, dict[str, str]] = {}
+    for section in DEP_SECTIONS:
+        for name, spec in package_json.get(section, {}).items():
+            res = resolutions.get(f"{name}@npm:{spec}")
+            prefix = f"{name}@npm:"
+            if res is not None:
+                if res.startswith(prefix):
+                    original.setdefault(section, {})[name] = spec
+                    package_json[section][name] = res[len(prefix) :]
+            elif ":" not in spec and "/" not in spec:
+                die(f"yarn.lock has no entry for {name}@{spec} (stale yarn.lock?)")
+    return original
+
+
+def restore_root_specs(lockfile: Path, original: dict[str, dict[str, str]]) -> None:
+    """Put the original specs back into lockfile['packages'][''][section]."""
+    data = json.loads(lockfile.read_text("utf-8"))
+    root = data.get("packages", {}).get("")
+    if root is None:
+        return
+    for section, specs in original.items():
+        for name, spec in specs.items():
+            if name in root.get(section, {}):
+                root[section][name] = spec
+    lockfile.write_text(json.dumps(data, indent=2) + "\n", "utf-8")
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="npm_lockfile",
@@ -163,6 +231,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="flags appended to 'npm install --package-lock-only' "
         f"(default: {DEFAULT_NPM_FLAGS!r}; a given value replaces the default)",
     )
+    parser.add_argument(
+        "--yarn-lock",
+        help="path, relative to --subdir, of an upstream Yarn Berry lockfile; "
+        "direct dependencies are pinned to the versions it records",
+    )
     parser.add_argument("--outdir", required=True, help="output directory (OBS)")
     return parser.parse_args(argv)
 
@@ -181,9 +254,27 @@ def main(argv: list[str]) -> int:
         pkg_dir = top / args.subdir
         if not (pkg_dir / "package.json").is_file():
             die(f"no package.json in {top.name}/{args.subdir}")
+        original: dict[str, dict[str, str]] = {}
+        if args.yarn_lock:
+            yarn_path = pkg_dir / args.yarn_lock
+            if not yarn_path.is_file():
+                die(f"no {args.yarn_lock} in {top.name}/{args.subdir}")
+            resolutions = parse_yarn_lock(yarn_path.read_text("utf-8"))
+            package_json = json.loads((pkg_dir / "package.json").read_text("utf-8"))
+            original = pin_direct_deps(package_json, resolutions)
+            (pkg_dir / "package.json").write_text(
+                json.dumps(package_json, indent=2) + "\n", "utf-8"
+            )
         run_npm(pkg_dir, args.npm_flags.split(), npm_cache)
         lockfile = pkg_dir / LOCKFILE
         validate_lockfile(lockfile)
+        if args.yarn_lock:
+            restore_root_specs(lockfile, original)
+            count = sum(len(specs) for specs in original.values())
+            print(
+                f"npm_lockfile: pinned {count} direct dependencies "
+                f"from {args.yarn_lock}"
+            )
         try:
             shutil.copyfile(lockfile, outdir / LOCKFILE)
         except OSError as exc:

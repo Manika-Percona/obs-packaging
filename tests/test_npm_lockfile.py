@@ -38,7 +38,9 @@ FAKE_NPM = """#!/bin/sh
 printf '%s\\n' "$@" > "$NPM_FAKE_LOG"
 pwd >> "$NPM_FAKE_LOG"
 env | grep '^npm_config_' | sort >> "$NPM_FAKE_LOG"
+cp package.json "$NPM_FAKE_LOG.package.json"
 printf '{"name":"web","lockfileVersion":%s,"packages":{}}' "${NPM_FAKE_LOCKVER:-3}" > package-lock.json
+[ -n "$NPM_FAKE_LOCK" ] && cp "$NPM_FAKE_LOCK" package-lock.json
 exit "${NPM_FAKE_EXIT:-0}"
 """
 
@@ -55,14 +57,26 @@ def fake_npm(tmp_path, monkeypatch):
     monkeypatch.setenv("NPM_FAKE_LOG", str(log))
     monkeypatch.delenv("NPM_FAKE_EXIT", raising=False)
     monkeypatch.delenv("NPM_FAKE_LOCKVER", raising=False)
+    monkeypatch.delenv("NPM_FAKE_LOCK", raising=False)
     return log
 
 
-def _source_tree(root, top="pgadmin4-9.9", subdir="web", with_package_json=True):
+def _source_tree(
+    root,
+    top="pgadmin4-9.9",
+    subdir="web",
+    with_package_json=True,
+    package_json: str | None = None,
+    yarn_lock: str | None = None,
+):
     pkg = root / top / subdir
     pkg.mkdir(parents=True)
     if with_package_json:
-        (pkg / "package.json").write_text('{"name": "web", "version": "1.0.0"}')
+        (pkg / "package.json").write_text(
+            package_json or '{"name": "web", "version": "1.0.0"}'
+        )
+    if yarn_lock is not None:
+        (pkg / "yarn.lock").write_text(yarn_lock)
     (root / top / "README.md").write_text("upstream\n")
     return root / top
 
@@ -338,3 +352,179 @@ def test_temp_dirs_are_removed(tmp_path, fake_npm, monkeypatch):
         assert list(scratch.iterdir()) == []
     finally:
         tempfile.tempdir = None
+
+
+YARN_LOCK = """__metadata:
+  version: 10
+  cacheKey: 10c0
+
+"@mui/material@npm:^7.3.10":
+  version: 7.3.10
+  resolution: "@mui/material@npm:7.3.10"
+
+"left-pad@npm:^1.0.0, left-pad@npm:^1.3.0":
+  version: 1.3.0
+  resolution: "left-pad@npm:1.3.0"
+
+"react-checkbox-tree@npm:^2.0.2":
+  version: 2.0.2
+  resolution: "react-checkbox-tree@npm:2.0.2"
+
+"@fortawesome/fontawesome-free@npm:latest":
+  version: 7.2.0
+  resolution: "@fortawesome/fontawesome-free@npm:7.2.0"
+
+"typescript@patch:typescript@npm%3A^6.0.3#optional!builtin<compat/typescript>":
+  version: 6.0.3
+  resolution: "typescript@patch:typescript@npm%3A6.0.3#optional!builtin<compat/typescript>::version=6.0.3&hash=5786d5"
+
+"jest@npm:^30.4.2":
+  version: 30.4.2
+  resolution: "jest@npm:30.4.2"
+"""
+
+PACKAGE_JSON = {
+    "name": "web",
+    "dependencies": {
+        "@mui/material": "^7.3.10",
+        "left-pad": "^1.3.0",
+        "react-checkbox-tree": "^2.0.2",
+        "@fortawesome/fontawesome-free": "latest",
+        "react-data-grid": "https://github.com/pgadmin-org/react-data-grid.git#8ddaa7b",
+    },
+    "devDependencies": {"jest": "^30.4.2"},
+}
+
+GIT_URL = "https://github.com/pgadmin-org/react-data-grid.git#8ddaa7b"
+
+
+def _yarn_work(tmp_path, with_yarn_lock=True):
+    src = tmp_path / "src"
+    _source_tree(
+        src,
+        package_json=json.dumps(PACKAGE_JSON),
+        yarn_lock=YARN_LOCK if with_yarn_lock else None,
+    )
+    work = tmp_path / "work"
+    work.mkdir()
+    _tar_gz(src, "pgadmin4-9.9", work / "percona-pgadmin4-9.9.tar.gz")
+    outdir = tmp_path / "out"
+    outdir.mkdir()
+    return work, outdir
+
+
+def test_parse_yarn_lock_maps_every_descriptor():
+    res = svc.parse_yarn_lock(YARN_LOCK)
+    assert res["left-pad@npm:^1.0.0"] == "left-pad@npm:1.3.0"
+    assert res["left-pad@npm:^1.3.0"] == "left-pad@npm:1.3.0"
+    assert res["@mui/material@npm:^7.3.10"] == "@mui/material@npm:7.3.10"
+    assert "__metadata" not in res
+
+
+def test_parse_yarn_lock_rejects_non_berry(capsys):
+    with pytest.raises(SystemExit) as exc:
+        svc.parse_yarn_lock(
+            '# yarn lockfile v1\n\nleft-pad@^1.3.0:\n  version "1.3.0"\n'
+        )
+    assert exc.value.code == 1
+    assert "Yarn Berry" in capsys.readouterr().err
+
+
+def test_pin_direct_deps_pins_registry_entries():
+    pkg = json.loads(json.dumps(PACKAGE_JSON))
+    original = svc.pin_direct_deps(pkg, svc.parse_yarn_lock(YARN_LOCK))
+    deps = pkg["dependencies"]
+    assert deps["@mui/material"] == "7.3.10"
+    assert deps["left-pad"] == "1.3.0"
+    assert deps["react-checkbox-tree"] == "2.0.2"
+    assert deps["@fortawesome/fontawesome-free"] == "7.2.0"
+    assert pkg["devDependencies"]["jest"] == "30.4.2"
+    assert original == {
+        "dependencies": {
+            "@mui/material": "^7.3.10",
+            "left-pad": "^1.3.0",
+            "react-checkbox-tree": "^2.0.2",
+            "@fortawesome/fontawesome-free": "latest",
+        },
+        "devDependencies": {"jest": "^30.4.2"},
+    }
+
+
+def test_pin_direct_deps_leaves_non_registry_untouched():
+    pkg = json.loads(json.dumps(PACKAGE_JSON))
+    pkg["devDependencies"]["typescript"] = "^6.0.3"
+    resolutions = svc.parse_yarn_lock(YARN_LOCK)
+    resolutions["typescript@npm:^6.0.3"] = (
+        "typescript@patch:typescript@npm%3A6.0.3#optional!builtin<compat/typescript>"
+        "::version=6.0.3&hash=5786d5"
+    )
+    original = svc.pin_direct_deps(pkg, resolutions)
+    assert pkg["dependencies"]["react-data-grid"] == GIT_URL
+    assert "react-data-grid" not in original["dependencies"]
+    assert pkg["devDependencies"]["typescript"] == "^6.0.3"
+    assert "typescript" not in original["devDependencies"]
+
+
+def test_pin_direct_deps_missing_entry_fails(capsys):
+    pkg = {"dependencies": {"axios": "^1.18.1"}}
+    with pytest.raises(SystemExit) as exc:
+        svc.pin_direct_deps(pkg, {})
+    assert exc.value.code == 1
+    assert "axios@^1.18.1" in capsys.readouterr().err
+
+
+def test_yarn_lock_param_pins_what_npm_sees(tmp_path, fake_npm):
+    work, outdir = _yarn_work(tmp_path)
+    assert _run(work, outdir, "--yarn-lock", "yarn.lock") == 0
+    seen = json.loads(Path(str(fake_npm) + ".package.json").read_text())
+    assert seen["dependencies"]["react-checkbox-tree"] == "2.0.2"
+    assert seen["dependencies"]["react-data-grid"] == GIT_URL
+
+
+def test_yarn_lock_param_restores_root_specs(tmp_path, fake_npm, monkeypatch):
+    work, outdir = _yarn_work(tmp_path)
+    fake_lock = tmp_path / "fake-lock.json"
+    fake_lock.write_text(
+        json.dumps(
+            {
+                "name": "web",
+                "lockfileVersion": 3,
+                "packages": {
+                    "": {
+                        "dependencies": {
+                            "@mui/material": "7.3.10",
+                            "left-pad": "1.3.0",
+                            "react-checkbox-tree": "2.0.2",
+                            "@fortawesome/fontawesome-free": "7.2.0",
+                            "react-data-grid": GIT_URL,
+                        },
+                        "devDependencies": {"jest": "30.4.2"},
+                    },
+                    "node_modules/react-checkbox-tree": {"version": "2.0.2"},
+                },
+            }
+        )
+    )
+    monkeypatch.setenv("NPM_FAKE_LOCK", str(fake_lock))
+    assert _run(work, outdir, "--yarn-lock", "yarn.lock") == 0
+    lock = json.loads((outdir / "package-lock.json").read_text())
+    root = lock["packages"][""]
+    assert root["dependencies"]["react-checkbox-tree"] == "^2.0.2"
+    assert root["dependencies"]["@fortawesome/fontawesome-free"] == "latest"
+    assert root["devDependencies"]["jest"] == "^30.4.2"
+    assert lock["packages"]["node_modules/react-checkbox-tree"]["version"] == "2.0.2"
+
+
+def test_yarn_lock_param_missing_file_fails(tmp_path, fake_npm, capsys):
+    work, outdir = _yarn_work(tmp_path, with_yarn_lock=False)
+    with pytest.raises(SystemExit) as exc:
+        _run(work, outdir, "--yarn-lock", "yarn.lock")
+    assert exc.value.code == 1
+    assert "no yarn.lock in" in capsys.readouterr().err
+
+
+def test_without_yarn_lock_param_package_json_untouched(tmp_path, fake_npm):
+    work, outdir = _yarn_work(tmp_path)
+    assert _run(work, outdir) == 0
+    seen = Path(str(fake_npm) + ".package.json").read_text()
+    assert seen == json.dumps(PACKAGE_JSON)

@@ -15,6 +15,9 @@
   <parameter name="subdir">
     <description>Directory inside the unpacked source that holds package.json (default: ".").</description>
   </parameter>
+  <parameter name="yarn-lock">
+    <description>Path, relative to subdir, of the upstream Yarn Berry lockfile (e.g. "yarn.lock"). When given, every direct dependency resolved from the npm registry is pinned to the version that lockfile records before npm resolves, so the generated lockfile uses the direct-dependency versions upstream tested. Transitive dependencies are still resolved by npm.</description>
+  </parameter>
   <parameter name="npm-flags">
     <description>Flags appended to "npm install --package-lock-only". Default: "--legacy-peer-deps --ignore-scripts". A given value replaces the default set.</description>
   </parameter>
