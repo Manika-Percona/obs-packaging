@@ -571,6 +571,35 @@ def test_changelog_emits_removed_section(tmp_path):
     assert section.index("### Changed") < section.index("### Removed")
 
 
+def test_changelog_container_only_unit_lists_images(tmp_path):
+    """A unit with only container packages (no source_versions) still gets
+    its image entries instead of the TODO placeholders."""
+    src = tmp_path / "upgrade"
+    src.mkdir()
+    section = cmd_project._build_changelog_section(
+        "common-upgrade-4",
+        {},
+        {},
+        src,
+        source_container_pkgs={
+            "img (ubi9)": {"pg": "18.7-1"},
+            "img-18 (ubi9)": {"pg": "18.7-1"},
+        },
+        release_container_pkgs={"img (ubi9)": {"pg": "18.6-1"}},
+        prev_release_id="common-upgrade-3",
+    )
+    assert "TODO" not in section
+    assert "- img-18 [container image]: add image common-upgrade-4" in section
+    assert (
+        "- img [container image]: update image common-upgrade-3 → common-upgrade-4"
+    ) in section
+
+
+def test_changelog_no_data_keeps_todo_placeholders(tmp_path):
+    section = cmd_project._build_changelog_section("x-1", {}, None, tmp_path)
+    assert section.count("<!-- TODO: fill in manually -->") == 2
+
+
 def test_changelog_omits_removed_section_when_nothing_removed(tmp_path):
     src = tmp_path / "staging18"
     src.mkdir()

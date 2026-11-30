@@ -2474,15 +2474,19 @@ def _build_changelog_section(
                     "\n".join([header, *merge_flavor_items(version_items)])
                 )
 
+    # Nothing fetched at all: leave placeholders for a manual write-up.  A
+    # container-only unit (e.g. common:upgrade) has no source_versions but
+    # its image entries are real data and must not be replaced.
     todo = "<!-- TODO: fill in manually -->"
-    if not source_versions:
+    no_data = not source_versions and not source_container_pkgs
+    if no_data:
         added = [todo]
 
     lines: list[str] = [f"## [{release_id}] - {today}", ""]
     if added:
         lines += ["### Added"] + added + [""]
     lines += ["### Changed"]
-    if not source_versions:
+    if no_data:
         lines += [todo, ""]
     elif version_updates or packaging_updates:
         if version_updates:
