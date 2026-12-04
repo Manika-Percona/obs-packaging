@@ -1,0 +1,46 @@
+# pgrpms 2b695df62112c35818e55193dbed8ac8a4e6933b (17-19 sections; 14-16 identical)
+diff --git a/rpm/redhat/main/non-common/postgresql-17/main/postgresql-17.spec b/rpm/redhat/main/non-common/postgresql-17/main/postgresql-17.spec
+index 1f05a2c8d772cc3c621054a1e868f59a857b8c9f..9daa2621e94713c34ad69372ee943fbed6c356ff 100644
+--- a/rpm/redhat/main/non-common/postgresql-17/main/postgresql-17.spec
++++ b/rpm/redhat/main/non-common/postgresql-17/main/postgresql-17.spec
+@@ -800,6 +800,11 @@ cat postgres-%{pgmajorversion}.lang pg_resetwal-%{pgmajorversion}.lang pg_checks
+ test_failure=0
+ 
++# When rpmbuild is started from make (our package Makefiles), MAKELEVEL is
++# inherited and the temp-install rule in Makefile.global, which only runs at
++# MAKELEVEL 0, is skipped: there is no tmp_install and initdb is not found.
++unset MAKELEVEL MAKEFLAGS MFLAGS
++
+ # Our postgresql.conf.sample enables the logging collector, but the TAP tests
+ # read the server log from the file that pg_ctl writes. Turn it off for the
+ # test instances.
+diff --git a/rpm/redhat/main/non-common/postgresql-18/main/postgresql-18.spec b/rpm/redhat/main/non-common/postgresql-18/main/postgresql-18.spec
+index 40dd7da2316a7a4cc0cfe39c0f02f0b3c3d0f4a5..75c9f7fb60b49837ed3b7b73420a8f46a992d5ba 100644
+--- a/rpm/redhat/main/non-common/postgresql-18/main/postgresql-18.spec
++++ b/rpm/redhat/main/non-common/postgresql-18/main/postgresql-18.spec
+@@ -864,6 +864,11 @@ cat postgres-%{pgmajorversion}.lang pg_resetwal-%{pgmajorversion}.lang pg_checks
+ test_failure=0
+ 
++# When rpmbuild is started from make (our package Makefiles), MAKELEVEL is
++# inherited and the temp-install rule in Makefile.global, which only runs at
++# MAKELEVEL 0, is skipped: there is no tmp_install and initdb is not found.
++unset MAKELEVEL MAKEFLAGS MFLAGS
++
+ # Our postgresql.conf.sample enables the logging collector, but the TAP tests
+ # read the server log from the file that pg_ctl writes. Turn it off for the
+ # test instances.
+diff --git a/rpm/redhat/main/non-common/postgresql-19/main/postgresql-19.spec b/rpm/redhat/main/non-common/postgresql-19/main/postgresql-19.spec
+index 8373f47a3ecf8f1e5542a9d79d0f1e42fcbae4bc..dd5de79abf3caa9f3f2da7d227113cc48b8da980 100644
+--- a/rpm/redhat/main/non-common/postgresql-19/main/postgresql-19.spec
++++ b/rpm/redhat/main/non-common/postgresql-19/main/postgresql-19.spec
+@@ -859,6 +859,11 @@ cat pg_localedirs.lst >> ecpg.lst
+ test_failure=0
+ 
++# When rpmbuild is started from make (our package Makefiles), MAKELEVEL is
++# inherited and the temp-install rule in Makefile.global, which only runs at
++# MAKELEVEL 0, is skipped: there is no tmp_install and initdb is not found.
++unset MAKELEVEL MAKEFLAGS MFLAGS
++
+ # Our postgresql.conf.sample enables the logging collector, but the TAP tests
+ # read the server log from the file that pg_ctl writes. Turn it off for the
+ # test instances.

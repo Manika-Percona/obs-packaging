@@ -1,0 +1,24 @@
+diff --git a/debian/changelog b/debian/changelog
+index 50d49e4b823739fe3e118919c0e4f71af058f14d..b50ba3f7ae738733289fe3bb5ee016c2dc55f4f9 100644
+--- a/debian/changelog
++++ b/debian/changelog
+@@ -17,6 +17,7 @@ postgresql-18 (18.7-1) unstable; urgency=medium
+   * The fix for CVE-2026-6460 requires recompilation of (almost) all server
+     extension packages.
+   * Add noperl nopython notcl build profiles.
++  * Test-depend on libicu-dev.
+ 
+  -- Christoph Berg <myon@debian.org>  Mon, 09 Nov 2026 22:14:39 +0100
+ 
+diff --git a/debian/tests/control b/debian/tests/control
+index d60d36c2b1054ec788d7752dbe5886437f6dd21c..01b3b40b2b16ad457f499c44b92260e2eb4eab19 100644
+--- a/debian/tests/control
++++ b/debian/tests/control
+@@ -17,6 +17,7 @@ Restrictions: needs-root
+ Tests: installcheck
+ Depends:
+  build-essential,
++ libicu-dev,
+  tzdata-legacy | tzdata (<< 2023c-8),
+  @,
+ Restrictions: allow-stderr

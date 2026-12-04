@@ -1,0 +1,58 @@
+# Packaging watchdog: which upstream packaging trees feed which of our trees.
+#
+# On each run the workflow lists upstream commits newer than `since` that touch
+# `upstream_path`, maps each changed file onto our copy (via `rename`), and checks
+# whether the change is already present in our file.
+#
+# After a quarterly sync, move `since` forward (or list individual commits in
+# skip-list.yaml) so the dashboard only shows what is still outstanding.
+
+since: "2026-08-01"          # ISO date; commits older than this are ignored
+
+sources:
+  salsa-postgresql:
+    url: https://salsa.debian.org/postgresql/postgresql.git
+    commit_url: https://salsa.debian.org/postgresql/postgresql/-/commit/{sha}
+  pgdg-rpms:
+    url: https://github.com/pgdg-packaging/pgdg-rpms.git
+    commit_url: https://github.com/pgdg-packaging/pgdg-rpms/commit/{sha}
+
+# Link to our file on GitHub, used by the dashboard.
+ours_url: https://github.com/percona/obs-packaging/blob/main/{path}
+
+# Files whose upstream changes are never actionable for us (matched against the
+# upstream path relative to upstream_path, fnmatch style).
+ignore_files:
+  - changelog                # debian/changelog: we template our own
+  - gitlab-ci.yml
+  - salsa-ci.yml
+  - Makefile                 # pgdg-rpms build-host Makefile, not part of the package
+  - "*.pdf"
+
+components:
+  - name: percona-postgresql
+    majors: [15, 16, 17, 18, 19]
+    # Our files use OBS macros (%!{NAME}); expand these before comparing.
+    macros:
+      PG_MAJOR_VERSION: "{major}"
+      PG_PREV_MAJOR_VERSION: "{prev_major}"
+    tracks:
+      - id: deb
+        source: salsa-postgresql
+        ref: "{major}"                       # salsa keeps one branch per major
+        upstream_path: debian
+        ours: root/ppg/staging/{major}/percona-postgresql/debian
+        # Tried in order; first rule whose result exists in our tree wins.
+        rename:
+          - ["^postgresql-", "percona-postgresql-"]
+          - ["^(.*)$", "\\1"]
+
+      - id: rpm
+        source: pgdg-rpms
+        ref: HEAD
+        upstream_path: rpm/redhat/main/non-common/postgresql-{major}/main
+        ours: root/ppg/staging/{major}/percona-postgresql/rpm
+        rename:
+          - ["^postgresql-{major}\\.spec$", "percona-postgresql.spec"]
+          - ["^(.*)$", "\\1"]                          # 18+: same names
+          - ["^postgresql-{major}([-.].*)$", "postgresql\\1"]   # 15-17: version-less names

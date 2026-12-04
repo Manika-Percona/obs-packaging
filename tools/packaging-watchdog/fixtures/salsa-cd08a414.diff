@@ -1,0 +1,63 @@
+diff --git a/debian/changelog b/debian/changelog
+index 573bdad1f9b452f36809809176a47cafe7655a56..223b90b7e7ea08cebf7ca39f65fb74dea5493619 100644
+--- a/debian/changelog
++++ b/debian/changelog
+@@ -1,3 +1,9 @@
++postgresql-18 (18.6-4) UNRELEASED; urgency=medium
++
++  * Add noperl nopython notcl build profiles.
++
++ -- Christoph Berg <myon@debian.org>  Mon, 17 Aug 2026 10:20:31 +0200
++
+ postgresql-18 (18.6-3) unstable; urgency=medium
+ 
+   * Fix package names used in the Breaks and drop old Breaks against
+diff --git a/debian/control b/debian/control
+index da87511529f0a3bee87a37dc4ef3f3f5c13998eb..65c94f0bb206405979a283625c9235fd692ad274 100644
+--- a/debian/control
++++ b/debian/control
+@@ -28,7 +28,7 @@ Build-Depends:
+  liblz4-dev,
+  libnuma-dev [linux-any],
+  libpam0g-dev | libpam-dev,
+- libperl-dev,
++ libperl-dev <!noperl>,
+  libreadline-dev,
+  libselinux1-dev [linux-any],
+  libssl-dev,
+@@ -45,9 +45,9 @@ Build-Depends:
+  perl (>= 5.8),
+  pkgconf,
+  postgresql-common-dev,
+- python3-dev,
++ python3-dev <!nopython>,
+  systemtap-sdt-dev [linux-any],
+- tcl-dev,
++ tcl-dev <!notcl>,
+  tzdata <!nocheck>,
+  tzdata-legacy <!nocheck> | tzdata (<< 2023c-8) <!nocheck>,
+  uuid-dev,
+@@ -292,6 +292,7 @@ Description: documentation for the PostgreSQL database management system
+  PostgreSQL is an object-relational SQL database management system.
+ 
+ Package: postgresql-plperl-18
++Build-Profiles: <!noperl>
+ Architecture: any
+ Depends:
+  perl,
+@@ -308,6 +309,7 @@ Description: PL/Perl procedural language for PostgreSQL 18
+  PostgreSQL is an object-relational SQL database management system.
+ 
+ Package: postgresql-plpython3-18
++Build-Profiles: <!nopython>
+ Architecture: any
+ Depends:
+  postgresql-18 (= ${binary:Version}),
+@@ -323,6 +325,7 @@ Description: PL/Python 3 procedural language for PostgreSQL 18
+  PostgreSQL is an object-relational SQL database management system.
+ 
+ Package: postgresql-pltcl-18
++Build-Profiles: <!notcl>
+ Architecture: any
+ Depends:
+  postgresql-18 (= ${binary:Version}),

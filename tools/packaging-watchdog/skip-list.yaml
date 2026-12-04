@@ -1,0 +1,17 @@
+# Skip list: upstream changes we reviewed and rejected for our packaging.
+# Every entry here is shown as "skipped" and never comes back as pending.
+# Rejections made in obs-sync's Packaging-Watchdog tab are added here through
+# the draft PR; entries can also be added by hand.
+#
+# Key: upstream commit SHA (full or >= 8 chars).
+#   track: limits the entry to one track ("<component>/<major>/<deb|rpm>",
+#          e.g. percona-postgresql/18/rpm); omit it to skip the commit on
+#          every track it touches.
+#   note:  why we don't take it (required in practice; reviewers read it)
+#   by:    who rejected it
+#
+# Example:
+# 2b695df62112c35818e55193dbed8ac8a4e6933b:
+#   track: percona-postgresql/18/rpm
+#   note: "Our OBS build doesn't run rpmbuild from make; not needed"
+#   by: manika

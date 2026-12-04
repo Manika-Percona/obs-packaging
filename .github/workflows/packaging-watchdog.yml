@@ -1,0 +1,84 @@
+name: Packaging watchdog
+
+# List new upstream PGDG packaging commits (salsa debian/ + pgdg-rpms
+# specs), check whether each change is already in our root/ppg trees, publish
+# report.json for the obs-sync Packaging-Watchdog tab (saved as the run artifact).
+#
+# Runs are incremental: each run downloads the previous successful run's
+# report, continues after the upstream commit it checked up to, and carries
+# forward the changes still waiting for review.
+#
+# Config:    tools/packaging-watchdog/config.yaml
+# Skip list: tools/packaging-watchdog/skip-list.yaml
+
+# Runs every Monday, and on demand from Actions -> Packaging watchdog ->
+# Run workflow. Uncomment `push` to also re-run when the tool or this
+# workflow changes on main.
+on:
+  schedule:
+    - cron: '17 3 * * 1'        # Mondays 03:17 UTC (08:47 IST)
+  workflow_dispatch:
+    inputs:
+      since:
+        description: 'Full re-scan from this date (YYYY-MM-DD); empty = continue from the last run'
+        required: false
+  # push:
+  #   branches: [main]
+  #   paths:
+  #     - 'tools/packaging-watchdog/**'
+  #     - '.github/workflows/packaging-watchdog.yml'
+
+permissions:
+  contents: read
+  actions: read          # download the previous run's report
+
+concurrency:
+  group: packaging-watchdog
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - run: pip install pyyaml
+
+      - name: Cache upstream mirrors
+        uses: actions/cache@v4
+        with:
+          path: .cache/packaging-watchdog
+          key: packaging-watchdog-${{ github.run_id }}
+          restore-keys: packaging-watchdog-
+
+      - name: Download previous report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow packaging-watchdog.yml \
+                 --branch "$GITHUB_REF_NAME" --status success --limit 1 \
+                 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$id" ] && gh run download "$id" --repo "$GITHUB_REPOSITORY" \
+                 --name packaging-watchdog-report --dir previous; then
+            echo "Continuing from run $id"
+          else
+            echo "No previous report found; this run scans from 'since' in config.yaml"
+          fi
+
+      - name: Check upstream packaging
+        run: |
+          python tools/packaging-watchdog/packaging_watchdog.py \
+            --out site \
+            --previous previous/report.json \
+            --run-id "${{ github.run_id }}" \
+            ${{ inputs.since && format('--since {0}', inputs.since) || '' }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packaging-watchdog-report
+          path: site/

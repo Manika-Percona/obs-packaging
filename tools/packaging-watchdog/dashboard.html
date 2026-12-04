@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PG Packaging Watchdog</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: summary strip -> major x (deb|rpm) matrix -> filterable commit ledger with per-file line checks */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --sunk: #eef0f4; --line: #dcdfe6;
+  --fg: #1b2230; --muted: #5d6677; --accent: #2457a6; --accent-soft: #e3ebf8;
+  --pending: #b42318; --pending-bg: #fdecea; --partial: #a15c00; --partial-bg: #fdf1dc;
+  --applied: #1d7a46; --applied-bg: #e3f4ea; --quiet: #6b7280; --quiet-bg: #eceef2;
+  --add: #e6f4ea; --del: #fbe9e9;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151b; --surface: #1a1e26; --sunk: #232833; --line: #2f3542;
+  --fg: #e4e7ee; --muted: #9aa3b4; --accent: #7aa7ec; --accent-soft: #1f2d45;
+  --pending: #ff8a80; --pending-bg: #3a1c1b; --partial: #f0b45a; --partial-bg: #3a2c14;
+  --applied: #6fd19a; --applied-bg: #16301f; --quiet: #9aa3b4; --quiet-bg: #262b35;
+  --add: #16301f; --del: #3a1c1b; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #12151b; --surface: #1a1e26; --sunk: #232833; --line: #2f3542;
+  --fg: #e4e7ee; --muted: #9aa3b4; --accent: #7aa7ec; --accent-soft: #1f2d45;
+  --pending: #ff8a80; --pending-bg: #3a1c1b; --partial: #f0b45a; --partial-bg: #3a2c14;
+  --applied: #6fd19a; --applied-bg: #16301f; --quiet: #9aa3b4; --quiet-bg: #262b35;
+  --add: #16301f; --del: #3a1c1b; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--sans); }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+.wrap > * { min-width: 0; }
+a { color: var(--accent); }
+a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1 { font-size: 1.6rem; font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+h2 { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; }
+.mono { font-family: var(--mono); }
+.muted { color: var(--muted); }
+header { display: grid; gap: 6px; }
+header p { margin: 0; color: var(--muted); max-width: 68ch; }
+.demo { background: var(--partial-bg); color: var(--partial); border-radius: 6px; padding: 8px 12px; font-weight: 500; }
+
+.tally { display: flex; flex-wrap: wrap; gap: 10px; }
+.tally button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--surface); color: var(--fg);
+  border-radius: 8px; padding: 10px 14px; display: grid; gap: 2px; text-align: left; min-width: 120px; }
+.tally button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.tally b { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tally span { font-size: .8rem; color: var(--muted); }
+.tally .t-pending b { color: var(--pending); } .tally .t-partial b { color: var(--partial); } .tally .t-applied b { color: var(--applied); }
+
+.matrix-wrap { overflow-x: auto; }
+table.matrix { border-collapse: collapse; font-variant-numeric: tabular-nums; min-width: 420px; }
+.matrix th, .matrix td { padding: 6px 14px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.matrix th { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.matrix td button { font: inherit; cursor: pointer; background: none; border: 0; padding: 2px 0; color: inherit; display: inline-flex; gap: 6px; align-items: center; }
+.matrix .err { color: var(--pending); font-size: .8rem; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.controls select, .controls input { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+.controls input { flex: 1 1 220px; min-width: 0; }
+.controls .count { color: var(--muted); margin-left: auto; font-variant-numeric: tabular-nums; }
+
+.pill { display: inline-block; font-size: .72rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.s-pending { color: var(--pending); background: var(--pending-bg); }
+.s-partial { color: var(--partial); background: var(--partial-bg); }
+.s-applied { color: var(--applied); background: var(--applied-bg); }
+.s-skipped, .s-noise, .s-na, .s-ignored { color: var(--quiet); background: var(--quiet-bg); }
+
+.ledger { display: grid; gap: 8px; }
+details.c { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+details.c[data-status="pending"] { border-left: 3px solid var(--pending); }
+details.c[data-status="partial"] { border-left: 3px solid var(--partial); }
+details.c > summary { list-style: none; cursor: pointer; padding: 12px 14px; display: grid; grid-template-columns: 92px 150px 1fr auto; gap: 12px; align-items: baseline; }
+details.c > summary::-webkit-details-marker { display: none; }
+.c .title { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.c .meta { font-size: .8rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.c .track { font-family: var(--mono); font-size: .8rem; }
+.body { border-top: 1px solid var(--line); padding: 14px; display: grid; gap: 14px; min-width: 0; }
+.body .msg { white-space: pre-wrap; font-family: var(--mono); font-size: .8rem; color: var(--muted); margin: 0; max-height: 220px; overflow: auto; }
+.links { display: flex; flex-wrap: wrap; gap: 14px; font-size: .85rem; align-items: center; }
+.links button { font: inherit; font-size: .8rem; cursor: pointer; border: 1px solid var(--line); background: var(--sunk); color: var(--fg); border-radius: 6px; padding: 3px 10px; }
+.skip-note { background: var(--accent-soft); border-radius: 6px; padding: 8px 12px; font-size: .85rem; }
+.file { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; min-width: 0; }
+.file .fh { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 8px 12px; background: var(--sunk); font-size: .82rem; }
+.file .fh .arrow { color: var(--muted); }
+.file .note { padding: 6px 12px; font-size: .8rem; color: var(--muted); }
+.diff { overflow-x: auto; font-family: var(--mono); font-size: .78rem; }
+.diff div { display: grid; grid-template-columns: 22px 16px 1fr; white-space: pre; padding: 0 12px 0 0; }
+.diff .a { background: var(--add); } .diff .r { background: var(--del); }
+.diff .mark { text-align: center; font-weight: 600; }
+.diff .ok .mark { color: var(--applied); } .diff .miss .mark { color: var(--pending); }
+.diff .sign { color: var(--muted); }
+.empty { padding: 28px; text-align: center; color: var(--muted); background: var(--surface); border: 1px dashed var(--line); border-radius: 8px; }
+.legend { font-size: .8rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 16px; }
+
+@media (max-width: 720px) {
+  details.c > summary { grid-template-columns: auto 1fr; }
+  .c .title { grid-column: 1 / -1; }
+  .c .meta { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>PostgreSQL packaging watchdog</h1>
+    <p id="sub">Upstream PGDG packaging commits (salsa.debian.org for debs, pgrpms for rpms) checked against our files in obs-packaging.</p>
+    <div id="demo" class="demo" hidden></div>
+  </header>
+
+  <section aria-labelledby="h-sum">
+    <h2 id="h-sum">Status</h2>
+    <div class="tally" id="tally"></div>
+  </section>
+
+  <section aria-labelledby="h-mx">
+    <h2 id="h-mx">Needs a look, by major</h2>
+    <div class="matrix-wrap"><table class="matrix" id="matrix"></table></div>
+  </section>
+
+  <section aria-labelledby="h-led">
+    <h2 id="h-led">Upstream commits</h2>
+    <div class="controls">
+      <select id="f-status" aria-label="Status">
+        <option value="action">Pending + partial</option>
+        <option value="all">All statuses</option>
+        <option value="pending">Pending</option><option value="partial">Partial</option>
+        <option value="applied">Applied</option><option value="skipped">Skipped</option>
+        <option value="quiet">No action needed</option>
+      </select>
+      <select id="f-major" aria-label="Major version"><option value="">All majors</option></select>
+      <select id="f-kind" aria-label="Package type"><option value="">deb + rpm</option><option value="deb">deb</option><option value="rpm">rpm</option></select>
+      <input id="f-q" type="search" placeholder="Search title, file, SHA" aria-label="Search">
+      <span class="count" id="count"></span>
+    </div>
+    <p class="legend"><span><b style="color:var(--applied)">✓</b> line already in our file</span><span><b style="color:var(--pending)">✗</b> line missing (or, for removals, still present)</span><span>Changelog and version-bump lines are skipped.</span></p>
+    <div class="ledger" id="ledger"></div>
+  </section>
+</div>
+
+<script>
+const REPORT = /*__REPORT__*/null;
+const QUIET = new Set(["noise", "n/a", "ignored"]);
+const LABEL = { pending: "Pending", partial: "Partial", applied: "Applied", skipped: "Skipped", noise: "No-op", "n/a": "N/A", ignored: "Ignored" };
+const cls = s => "s-" + (s === "n/a" ? "na" : s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const $ = id => document.getElementById(id);
+const state = { status: "action", major: "", kind: "", q: "" };
+
+function init() {
+  const r = REPORT;
+  if (!r) { $("ledger").innerHTML = '<div class="empty">No report embedded. Run packaging_watchdog.py to generate this page.</div>'; return; }
+  const gen = new Date(r.generated_at);
+  $("sub").innerHTML = `Upstream PGDG packaging commits since <b>${esc(r.since)}</b>, checked against our files in obs-packaging. Last run ${esc(gen.toLocaleString())}.`;
+  if (r.demo) { $("demo").hidden = false; $("demo").textContent = r.demo; }
+
+  const c = r.counts || {};
+  const tiles = [["pending", "Pending", c.pending], ["partial", "Partial", c.partial], ["applied", "Applied", c.applied],
+    ["skipped", "Skipped", c.skipped], ["quiet", "No action needed", (c.noise || 0) + (c["n/a"] || 0)]];
+  $("tally").innerHTML = tiles.map(([k, l, n]) => `<button type="button" class="t-${k}" data-k="${k}" aria-pressed="false"><b>${n || 0}</b><span>${l}</span></button>`).join("");
+  $("tally").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; setFilter({ status: b.dataset.k }); });
+
+  const majors = [...new Set(r.tracks.map(t => t.major))].sort((a, b) => b - a);
+  $("f-major").innerHTML += majors.map(m => `<option value="${m}">PG ${m}</option>`).join("");
+  const kinds = [...new Set(r.tracks.map(t => t.id))].sort();
+  const cell = (m, k) => {
+    const t = r.tracks.find(t => t.major === m && t.id === k);
+    if (!t) return "<td class='muted'>—</td>";
+    if (t.error) return `<td class="err" title="${esc(t.error)}">error: ${esc(t.error)}</td>`;
+    const xs = r.commits.filter(x => x.track === t.key);
+    const p = xs.filter(x => x.status === "pending").length, q = xs.filter(x => x.status === "partial").length;
+    const inner = p + q ? `${p ? `<span class="pill s-pending">${p} pending</span>` : ""}${q ? `<span class="pill s-partial">${q} partial</span>` : ""}`
+                        : `<span class="pill s-applied">in sync</span>`;
+    return `<td><button type="button" data-m="${m}" data-k="${k}" title="${xs.length} upstream commits since ${esc(r.since)}">${inner}</button></td>`;
+  };
+  $("matrix").innerHTML = `<thead><tr><th>Major</th>${kinds.map(k => `<th>${k}</th>`).join("")}</tr></thead><tbody>` +
+    majors.map(m => `<tr><td class="mono">PG ${m}</td>${kinds.map(k => cell(m, k)).join("")}</tr>`).join("") + "</tbody>";
+  $("matrix").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; setFilter({ major: b.dataset.m, kind: b.dataset.k, status: "action" }); $("ledger").scrollIntoView({ behavior: "smooth", block: "start" }); });
+
+  ["f-status", "f-major", "f-kind"].forEach(id => $(id).addEventListener("change", e => setFilter({ [id.slice(2)]: e.target.value })));
+  $("f-q").addEventListener("input", e => setFilter({ q: e.target.value }));
+  $("ledger").addEventListener("click", e => {
+    const b = e.target.closest("button[data-copy]"); if (!b) return;
+    const txt = b.dataset.copy;
+    const done = () => { b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy skip-list.yaml entry", 1500); };
+    const fallback = () => { const pre = b.closest(".body").querySelector(".yaml"); pre.hidden = false; getSelection().selectAllChildren(pre); };
+    try { navigator.clipboard.writeText(txt).then(done, fallback); } catch { fallback(); }
+  });
+  setFilter({});
+}
+
+function setFilter(p) {
+  Object.assign(state, p);
+  $("f-status").value = state.status; $("f-major").value = state.major; $("f-kind").value = state.kind;
+  document.querySelectorAll("#tally button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.k === state.status)));
+  render();
+}
+
+function matches(x) {
+  const s = state.status;
+  if (s === "action" && !(x.status === "pending" || x.status === "partial")) return false;
+  if (s === "quiet" && !QUIET.has(x.status)) return false;
+  if (!["action", "quiet", "all"].includes(s) && x.status !== s) return false;
+  if (state.major && String(x.major) !== state.major) return false;
+  if (state.kind && x.kind !== state.kind) return false;
+  if (state.q) {
+    const q = state.q.toLowerCase();
+    const hay = [x.title, x.sha, x.body, ...x.files.map(f => f.upstream_file + " " + (f.ours_file || ""))].join(" ").toLowerCase();
+    if (!hay.includes(q)) return false;
+  }
+  return true;
+}
+
+function fileBlock(f, r) {
+  const ours = f.ours_path && r.ours_url ? `<a class="mono" href="${esc(r.ours_url.replace("{path}", f.ours_path))}" target="_blank" rel="noopener">${esc(f.ours_file)}</a>`
+                                       : `<span class="mono muted">${esc(f.ours_file || "—")}</span>`;
+  const head = `<div class="fh"><span class="pill ${cls(f.status)}">${LABEL[f.status] || f.status}</span>
+    <span class="mono">${esc(f.upstream_file)}</span><span class="arrow">→</span>${ours}
+    ${f.total ? `<span class="muted">${f.ok}/${f.total} lines match</span>` : ""}</div>`;
+  const note = f.note ? `<div class="note">${esc(f.note)}${f.ignored_lines ? ` · ${f.ignored_lines} changelog/version lines skipped` : ""}</div>`
+                      : (f.ignored_lines ? `<div class="note">${f.ignored_lines} changelog/version lines skipped</div>` : "");
+  const lines = [...(f.removed || []).map(l => ({ ...l, k: "r" })), ...(f.added || []).map(l => ({ ...l, k: "a" }))];
+  const diff = lines.length ? `<div class="diff">${lines.map(l => `<div class="${l.k} ${l.ok ? "ok" : "miss"}"><span class="mark">${l.ok ? "✓" : "✗"}</span><span class="sign">${l.k === "a" ? "+" : "−"}</span><span>${esc(l.text)}</span></div>`).join("")}</div>` : "";
+  return `<div class="file">${head}${note}${diff}</div>`;
+}
+
+function render() {
+  const r = REPORT;
+  const xs = r.commits.filter(matches);
+  $("count").textContent = `${xs.length} of ${r.commits.length}`;
+  if (!xs.length) {
+    $("ledger").innerHTML = `<div class="empty">${state.status === "action" ? "Nothing pending for this selection. Our packaging matches upstream." : "No commits match these filters."}</div>`;
+    return;
+  }
+  $("ledger").innerHTML = xs.map(x => {
+    const yaml = `${x.sha}:\n  track: ${x.track}\n  note: ""\n  by: ""`;
+    const files = x.files.filter(f => f.status !== "ignored");
+    const ign = x.files.length - files.length;
+    return `<details class="c" data-status="${esc(x.status)}">
+      <summary><span><span class="pill ${cls(x.status)}">${LABEL[x.status] || x.status}</span></span>
+        <span class="track">PG ${x.major} · ${esc(x.kind)}</span>
+        <span class="title">${esc(x.title)}</span>
+        <span class="meta">${esc(x.date.slice(0, 10))} · <span class="mono">${esc(x.short)}</span></span></summary>
+      <div class="body">
+        <div class="links"><a href="${esc(x.url)}" target="_blank" rel="noopener">Open upstream commit</a>
+          <span class="muted">${esc(x.author)}</span>
+          ${x.score != null ? `<span class="muted">${Math.round(x.score * 100)}% of changed lines present</span>` : ""}
+          <button type="button" data-copy="${esc(yaml)}">Copy skip-list.yaml entry</button></div>
+        <pre class="msg yaml" hidden>${esc(yaml)}</pre>
+        ${x.skip ? `<div class="skip-note">On the skip list${x.skip.note ? `: ${esc(x.skip.note)}` : ""}${x.skip.by ? ` · ${esc(x.skip.by)}` : ""} (check said ${esc(x.auto_status)})</div>` : ""}
+        ${x.body ? `<pre class="msg">${esc(x.body)}</pre>` : ""}
+        ${files.map(f => fileBlock(f, r)).join("")}
+        ${ign ? `<div class="muted" style="font-size:.8rem">${ign} file(s) ignored by config (e.g. debian/changelog).</div>` : ""}
+      </div></details>`;
+  }).join("");
+}
+init();
+</script>
+</body>
+</html>
