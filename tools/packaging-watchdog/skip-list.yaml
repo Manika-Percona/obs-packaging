@@ -22,3 +22,9 @@
 # 2b695df62112c35818e55193dbed8ac8a4e6933b:
 #   note: "Not needed on any version"
 #   by: manika
+
+2b695df62112c35818e55193dbed8ac8a4e6933b@percona-postgresql/18/rpm:
+  title: 'PostgreSQL 14-19: Unset MAKELEVEL, MAKEFLAGS and MFLAGS in %check. When rpmbuild is started from make (our package Makefiles), MAKELEVEL is inherited and the temp-install rule in Makefile.global, which only runs at MAKELEVEL 0, is skipped, so the regression tests fail with "initdb: command not found". %check only, runselftest still defaults to 0. No release bump.'
+  note: testing
+  by: manika
+  date: '2026-12-15'

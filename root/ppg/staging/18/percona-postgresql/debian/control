@@ -260,6 +260,7 @@ Description: documentation for the PostgreSQL database management system
  PostgreSQL is an object-relational SQL database management system.
 
 Package: percona-postgresql-plperl-%!{PG_MAJOR_VERSION}
+Build-Profiles: <!noperl>
 Architecture: any
 Depends:
  perl,
@@ -277,6 +278,7 @@ Description: PL/Perl procedural language for PostgreSQL %!{PG_MAJOR_VERSION}
  PostgreSQL is an object-relational SQL database management system.
 
 Package: percona-postgresql-plpython3-%!{PG_MAJOR_VERSION}
+Build-Profiles: <!nopython>
 Architecture: any
 Depends:
  percona-postgresql-%!{PG_MAJOR_VERSION} (= ${binary:Version}),
@@ -293,6 +295,7 @@ Description: PL/Python 3 procedural language for PostgreSQL %!{PG_MAJOR_VERSION}
  PostgreSQL is an object-relational SQL database management system.
 
 Package: percona-postgresql-pltcl-%!{PG_MAJOR_VERSION}
+Build-Profiles: <!notcl>
 Architecture: any
 Depends:
  percona-postgresql-%!{PG_MAJOR_VERSION} (= ${binary:Version}),
