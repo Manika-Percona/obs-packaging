@@ -46,6 +46,20 @@ components:
         rename:
           - ["^postgresql-", "percona-postgresql-"]
           - ["^(.*)$", "\\1"]
+        # Used only when the apply workflow copies an upstream line into our
+        # file: every rule is applied in order (re.sub, all matches). The
+        # rewritten line must still mean the same as upstream once our
+        # macros are expanded and "percona-" is ignored; if not, the upstream
+        # line is used as is and the PR says so.
+        rewrite:
+          # Our own package names: Package:/Source: lines and indented
+          # Depends-style list items. Provides/Conflicts/Replaces keep the
+          # upstream names, so single-line fields are left alone.
+          - ["^(Package|Source): postgresql-", "\\1: percona-postgresql-"]
+          - ["^( +)postgresql-(\\S*?){major}\\b", "\\1percona-postgresql-\\2%!{PG_MAJOR_VERSION}"]
+          # The major version in package names and prose -> our macro.
+          - ["\\b(postgresql-\\S*?){major}\\b", "\\1%!{PG_MAJOR_VERSION}"]
+          - ["\\bPostgreSQL {major}\\b", "PostgreSQL %!{PG_MAJOR_VERSION}"]
 
       - id: rpm
         source: pgdg-rpms
@@ -56,3 +70,5 @@ components:
           - ["^postgresql-{major}\\.spec$", "percona-postgresql.spec"]
           - ["^(.*)$", "\\1"]                          # 18+: same names
           - ["^postgresql-{major}([-.].*)$", "postgresql\\1"]   # 15-17: version-less names
+        # Upstream specs already use %{pgmajorversion}, so lines copy as is.
+        rewrite: []

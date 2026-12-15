@@ -60,17 +60,72 @@ scans.
 
 ## Weekly routine
 
-Open the dashboard and go through **pending** and **partial** commits:
+Open obs-sync's Packaging-Watchdog tab and go through the **pending** and
+**partial** changes of a PG version:
 
-- Port it: apply the change to our files in a PR. Once merged, the next run
-  leaves it out.
-- Not relevant for us, or already done in a different form: add it to
-  `skip-list.yaml` with a note saying why (the dashboard has a
-  "Copy skip-list.yaml entry" button). The next run leaves it out.
+- Accept it: the change goes into that version's draft PR.
+- Reject it (with a reason): it goes into `skip-list.yaml` in that PR.
+- "Create draft PR" starts `packaging-watchdog-apply.yml` (see "Apply
+  workflow"). A build team member reviews the PR and merges it; the next run
+  then leaves those changes out.
+
+By hand, without obs-sync: port the change in a PR, or add it to
+`skip-list.yaml` with a note saying why.
 
 Only move `since` forward once every change before that date has been
 decided: if a run ever has to fall back to a full scan, open changes older
 than `since` are not found again.
+
+## Apply workflow
+
+`packaging-watchdog-apply.yml` turns one PG version's choices into one draft
+PR. obs-sync starts it (`workflow_dispatch`) with:
+
+| Input | Meaning |
+|---|---|
+| `major` | PG major, e.g. `18` |
+| `report_run_id` | the watchdog run whose `report.json` the choices were made on |
+| `choices` | `{"accepted": ["<change id>"], "rejected": [{"id": "<change id>", "reason": "...", "by": "..."}]}` |
+| `request_id` | obs-sync's id for this request; shown in the run name and the PR |
+
+It refuses to run while an open PR for that PG version exists (branch
+`packaging-watchdog/pg<major>-*`), and refuses unknown change IDs, changes of
+another PG version, and changes that are no longer pending or partial.
+Otherwise `apply_changes.py`:
+
+- applies every accepted change, adding only the lines still missing from our
+  file and dropping lines upstream removed. Each upstream hunk is placed by
+  its context, compared like the check above (macros expanded, `percona-`
+  ignored), with up to 2 lines of fuzz at each end. A hunk is applied only
+  when it fits in exactly one place; if any hunk of a change doesn't fit,
+  nothing of that change is applied and the PR lists it under **Needs manual
+  port** with the upstream diff. New upstream files are created; files
+  upstream deleted are always left for a manual port;
+- copies upstream lines through the track's `rewrite` rules in
+  `config.yaml` (deb: `postgresql-client-18` in a Depends list becomes
+  `percona-postgresql-client-%!{PG_MAJOR_VERSION}`, `PostgreSQL 18` becomes
+  `PostgreSQL %!{PG_MAJOR_VERSION}`). A rewritten line must still mean the
+  same as the upstream line once macros are expanded and `percona-` is
+  ignored; if it doesn't, the upstream line is used and the PR says so;
+- adds every rejected change to `skip-list.yaml`, keyed by its change ID.
+
+The workflow commits that on a new branch, signed off by
+`github-actions[bot]` (an empty commit if nothing could be applied), and
+opens the draft PR `Packaging watchdog: PG <major> (<n> accepted, <m>
+rejected)`.
+
+It needs "Allow GitHub Actions to create and approve pull requests"
+(Settings → Actions → General → Workflow permissions).
+
+To try it by hand: Actions → Packaging watchdog apply → Run workflow, with
+the run id of a watchdog run and change IDs copied from its `report.json`.
+Locally:
+
+```sh
+python tools/packaging-watchdog/apply_changes.py --report report.json --major 18 \
+  --choices '{"accepted": ["<change id>"]}' --out /tmp/apply
+git diff   # then look at /tmp/apply/pr-body.md
+```
 
 ## Setup
 

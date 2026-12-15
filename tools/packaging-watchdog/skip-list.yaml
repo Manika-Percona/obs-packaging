@@ -3,15 +3,22 @@
 # Rejections made in obs-sync's Packaging-Watchdog tab are added here through
 # the draft PR; entries can also be added by hand.
 #
-# Key: upstream commit SHA (full or >= 8 chars).
-#   track: limits the entry to one track ("<component>/<major>/<deb|rpm>",
-#          e.g. percona-postgresql/18/rpm); omit it to skip the commit on
-#          every track it touches.
+# Key: either
+#   - a change ID, "<sha>@<component>/<major>/<deb|rpm>": skips the commit on
+#     that one track. The apply workflow writes these; or
+#   - an upstream commit SHA (full or >= 8 chars): skips the commit on every
+#     track it touches, or only on `track:` if given ("<component>/<major>/<deb|rpm>").
+# Fields:
 #   note:  why we don't take it (required in practice; reviewers read it)
 #   by:    who rejected it
+#   title, date: written by the apply workflow, for readers
 #
-# Example:
-# 2b695df62112c35818e55193dbed8ac8a4e6933b:
-#   track: percona-postgresql/18/rpm
+# Examples:
+# "2b695df62112c35818e55193dbed8ac8a4e6933b@percona-postgresql/18/rpm":
+#   title: Unset MAKELEVEL before running the tests
 #   note: "Our OBS build doesn't run rpmbuild from make; not needed"
+#   by: manika
+#   date: "2026-12-15"
+# 2b695df62112c35818e55193dbed8ac8a4e6933b:
+#   note: "Not needed on any version"
 #   by: manika

@@ -357,6 +357,8 @@ class Track:
     ours: str
     rename: list[list[str]]
     macros: dict[str, str] = field(default_factory=dict)
+    # Applied to lines the apply step copies from upstream (apply_changes.py).
+    rewrite: list[list[str]] = field(default_factory=list)
 
     def expand(self, text: str) -> str:
         for name, value in self.macros.items():
@@ -387,6 +389,7 @@ def expand_tracks(cfg: dict) -> list[Track]:
                         ours=fmt(t["ours"]).rstrip("/"),
                         rename=[[fmt(p), r] for p, r in t.get("rename", [])],
                         macros={k: fmt(str(v)) for k, v in comp.get("macros", {}).items()},
+                        rewrite=[[fmt(p), fmt(r)] for p, r in t.get("rewrite", [])],
                     )
                 )
     return tracks
@@ -449,12 +452,24 @@ def load_skip_list(path: Path) -> dict:
 
 
 def find_skip(skip_list: dict, sha: str, track_key: str) -> dict | None:
-    """Return the skip-list entry for this commit on this track, if any."""
+    """Return the skip-list entry for this commit on this track, if any.
+
+    A key is either a change ID (``<sha>@<track>``, written by the apply
+    workflow; it skips the commit on that one track) or a commit SHA (full or
+    >= 8 chars; it skips the commit on every track, or on the entry's
+    ``track:`` if given).
+    """
     for k, v in skip_list.items():
-        k = str(k)
-        if len(k) >= 8 and sha.startswith(k) and isinstance(v, dict):
-            if v.get("track") in (None, track_key):
+        if not isinstance(v, dict):
+            v = {}
+        sha_part, _, key_track = str(k).partition("@")
+        if len(sha_part) < 8 or not sha.startswith(sha_part):
+            continue
+        if key_track:
+            if key_track == track_key:
                 return v
+        elif v.get("track") in (None, track_key):
+            return v
     return None
 
 
@@ -483,12 +498,25 @@ def validate_config(cfg: dict) -> None:
             for field_name in ("id", "source", "ref", "upstream_path", "ours"):
                 if not t.get(field_name):
                     raise ConfigError(f"track '{name}/{tid}' has no '{field_name}:'")
+            for rule in t.get("rename") or []:
+                _check_rule(f"track '{name}/{tid}' rename", rule)
+            for rule in t.get("rewrite") or []:
+                _check_rule(f"track '{name}/{tid}' rewrite", rule)
             if t["source"] not in sources:
                 known = ", ".join(sorted(sources)) or "none"
                 raise ConfigError(
                     f"track '{name}/{tid}' uses source '{t['source']}', which is not "
                     f"under 'sources:' in config.yaml (known: {known})"
                 )
+
+
+def _check_rule(where: str, rule: object) -> None:
+    if not (isinstance(rule, list) and len(rule) == 2 and all(isinstance(x, str) for x in rule)):
+        raise ConfigError(f"{where}: each rule must be [pattern, replacement], got {rule!r}")
+    try:
+        re.compile(rule[0].replace("{major}", "1").replace("{prev_major}", "0"))
+    except re.error as e:
+        raise ConfigError(f"{where}: bad pattern {rule[0]!r}: {e}") from None
 
 
 def recheck_file(f: dict, track: Track, repo_root: Path) -> dict:

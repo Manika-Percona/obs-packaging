@@ -136,6 +136,24 @@ def test_skip_list_entry():
     assert uw.find_skip(skips, "07c7162f9a38", "percona-postgresql/18/deb") is None
 
 
+def test_skip_list_entry_by_change_id():
+    skips = {"07c7162f9a38@percona-postgresql/18/deb": {"note": "not for 18"}}
+    assert uw.find_skip(skips, "07c7162f9a38", "percona-postgresql/18/deb")["note"] == "not for 18"
+    assert uw.find_skip(skips, "07c7162f9a38", "percona-postgresql/17/deb") is None
+    assert uw.find_skip(skips, "07c7162f9a39", "percona-postgresql/18/deb") is None
+
+
+def test_bad_rewrite_rule_gives_a_plain_error():
+    cfg = yaml.safe_load((Path(__file__).parent / "config.yaml").read_text())
+    cfg["components"][0]["tracks"][0]["rewrite"] = [["(unclosed", "x"]]
+    try:
+        uw.validate_config(cfg)
+    except uw.ConfigError as e:
+        assert "rewrite" in str(e) and "bad pattern" in str(e)
+    else:
+        raise AssertionError("expected ConfigError")
+
+
 def test_skipped_commit_status(tmp_path):
     t = _track()
     root = _tree(tmp_path, t.ours, {"tests/control": TESTS_CONTROL})
