@@ -17,6 +17,7 @@ Restrictions: needs-root
 Tests: installcheck
 Depends:
  build-essential,
+ libicu-dev,
  tzdata-legacy | tzdata (<< 2023c-8),
  @,
 Restrictions: allow-stderr
